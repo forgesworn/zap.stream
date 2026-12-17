@@ -1,4 +1,5 @@
-import { test as base, expect, type Page } from "@playwright/test"
+import { decode } from "@forgesworn/qr"
+import { test as base, expect, type Locator, type Page } from "@playwright/test"
 import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type Event } from "nostr-tools/pure"
 import { nip19 } from "nostr-tools"
 import { encrypt, decrypt, getConversationKey } from "nostr-tools/nip44"
@@ -192,6 +193,32 @@ test("original account creation saves a usable key and signs its profile without
   await logout(page)
 })
 
+async function readCode(canvas: Locator) {
+  await expect(canvas).toBeVisible()
+  const { width, height, data } = await canvas.evaluate((el: HTMLCanvasElement) => {
+    // Read the displayed size. Black and white codes only need one channel.
+    const { clientWidth: width, clientHeight: height } = el
+    const copy = document.createElement("canvas")
+    copy.width = width
+    copy.height = height
+    const context = copy.getContext("2d")
+    if (!context) throw new Error("Missing QR canvas context")
+    context.drawImage(el, 0, 0, width, height)
+    const { data } = context.getImageData(0, 0, width, height)
+    return { width, height, data: Array.from(data.filter((_, i) => i % 4 === 0)) }
+  })
+  return decode({ width, height, data: Uint8Array.from(data) })?.text
+}
+
+test("app download codes match their own links", async ({ page }) => {
+  await page.goto("/app")
+  const links = page.locator(".qr a")
+  await expect(links).toHaveCount(3)
+  for (const link of await links.all()) {
+    expect(await readCode(link.locator("canvas"))).toBe(await link.getAttribute("href"))
+  }
+})
+
 for (const pairing of [false, true]) {
   test(`remote signer ${pairing ? "QR" : "bunker"} login signs after reload and logs out across tabs`, async ({
     page,
@@ -212,7 +239,8 @@ for (const pairing of [false, true]) {
         await page.getByRole("button", { name: "Create pairing code", exact: true }).click()
         const link = page.getByRole("textbox", { name: "Signer connection link" })
         await expect(link).toHaveValue(/^nostrconnect:/)
-        const uri = await link.inputValue()
+        const uri = await readCode(page.locator(".qr canvas"))
+        expect(uri).toBe(await link.inputValue())
         await request.post(`http://127.0.0.1:5180/fixtures/${fixture.id}/pair`, { data: { uri } })
       } else {
         await page.getByLabel("Bunker link").fill(fixture.bunkerUri)
