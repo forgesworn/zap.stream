@@ -1,10 +1,12 @@
 import "@/test/dom"
+import * as streamLinkCore from "@/hooks/stream-link-core"
 import { expect, mock, test } from "bun:test"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router"
 
 mock.module("@/hooks/stream-link", () => ({
+  ...streamLinkCore,
   useStreamLink: () => undefined,
   useStreamLinkState: () => ({ link: undefined, notFound: true }),
 }))
